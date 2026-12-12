@@ -10,7 +10,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2.9.0"
 tempfile = "3.27.0"
 
 # Optimise for a small download. Panics deliberately still unwind (no

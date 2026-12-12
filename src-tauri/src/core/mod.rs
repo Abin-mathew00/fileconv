@@ -39,6 +39,20 @@ pub trait Converter: Sync {
 /// Every available converter. Register new ones here.
 static CONVERTERS: &[&dyn Converter] = &[&image::ImageConverter];
 
+/// Work out what `input` is and which formats it can be converted to.
+pub fn targets_for(input: &Path) -> Result<(String, Vec<&'static str>), Error> {
+    if input.is_dir() {
+        return Err(Error::Other("folders can't be converted yet".to_string()));
+    }
+    let from = detect_format(input)?;
+    let targets = CONVERTERS
+        .iter()
+        .flat_map(|c| c.can_convert(&from))
+        .copied()
+        .collect();
+    Ok((from, targets))
+}
+
 /// Convert one file and return the path of the new file.
 ///
 /// The result goes in `out_dir`, or next to the source if that is `None`.
@@ -130,5 +144,30 @@ fn normalise(format: &str) -> String {
     match format.as_str() {
         "jpeg" => "jpg".to_string(),
         _ => format,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/samples")
+    }
+
+    #[test]
+    fn lists_targets_from_content() {
+        let (from, targets) = targets_for(&samples().join("transparent.png")).unwrap();
+        assert_eq!(from, "png");
+        assert_eq!(targets, ["jpg"]);
+    }
+
+    #[test]
+    fn unknown_files_have_no_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("notes.TXT");
+        std::fs::write(&text, "hello").unwrap();
+        assert_eq!(targets_for(&text).unwrap(), ("txt".to_string(), vec![]));
+        assert!(targets_for(dir.path()).is_err());
     }
 }

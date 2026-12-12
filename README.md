@@ -1,7 +1,8 @@
 # fileconv
 
-A small, offline file converter for Windows. Early development: PNG to JPG works
-from the command line, and the app window doesn't convert anything yet.
+A small, offline file converter for Windows. Early development: only PNG to JPG
+works so far. Drop files on the window (or use Add files…), pick a format and
+click Convert.
 
 ## Command line
 

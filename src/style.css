@@ -1,5 +1,105 @@
+:root {
+  color-scheme: light dark;
+  font: 14px "Segoe UI", system-ui, sans-serif;
+}
+
 body {
   margin: 0;
-  padding: 1rem;
-  font: 14px "Segoe UI", system-ui, sans-serif;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  box-sizing: border-box;
+}
+
+button,
+select {
+  font: inherit;
+}
+
+#drop {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border: 2px dashed GrayText;
+  border-radius: 6px;
+  text-align: center;
+}
+
+#drop.compact {
+  flex: 0 0 auto;
+}
+
+#drop.over {
+  border-color: Highlight;
+  background: color-mix(in srgb, Highlight 12%, transparent);
+}
+
+#files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+#files:empty {
+  display: none;
+}
+
+#drop.compact + #files {
+  flex: 1;
+}
+
+#files li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 2fr) 4rem minmax(8rem, 3fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, GrayText 30%, transparent);
+}
+
+#files .name,
+#files .message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#files .kind {
+  color: GrayText;
+}
+
+#files li.done .message {
+  color: #1a7f37;
+}
+
+#files li.failed .message {
+  color: #c62828;
+}
+
+.remove {
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+footer {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+#out-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 50%;
 }

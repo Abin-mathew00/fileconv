@@ -8,9 +8,25 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <main>
-      <h1>fileconv</h1>
-      <p id="version"></p>
-    </main>
+    <section id="drop">
+      <p>Drop files here, or <button id="add">Add files…</button></p>
+    </section>
+
+    <ul id="files"></ul>
+
+    <footer>
+      <div class="row">
+        <label for="format">Convert to</label>
+        <select id="format" disabled></select>
+        <span id="out-label">Save next to the originals</span>
+        <button id="out-change">Change…</button>
+        <button id="out-reset" hidden>Use original folders</button>
+      </div>
+      <div class="row">
+        <button id="convert" disabled>Convert</button>
+        <button id="clear" disabled>Clear list</button>
+        <span id="summary" role="status"></span>
+      </div>
+    </footer>
   </body>
 </html>

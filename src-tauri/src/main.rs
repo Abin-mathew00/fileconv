@@ -20,7 +20,23 @@ fn main() -> ExitCode {
         return cli::run(args);
     }
 
-    tauri::Builder::default()
+    // A windowed app has nowhere to print a crash, so say it in a message box.
+    // Only for the main thread: converters run on others, and a damaged file
+    // that panics a decoder is caught and reported as one failed file.
+    std::panic::set_hook(Box::new(|info| {
+        if std::thread::current().name() != Some("main") {
+            return;
+        }
+        let message = info
+            .payload()
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&str>().copied())
+            .unwrap_or("unknown error");
+        startup_error(message);
+    }));
+
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(CancelFlag::default())
         .invoke_handler(tauri::generate_handler![
@@ -30,9 +46,44 @@ fn main() -> ExitCode {
             pack_status,
             install_pack
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start fileconv");
-    ExitCode::SUCCESS
+        .run(tauri::generate_context!());
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let message = error.to_string();
+            // When WebView2 is missing outright, Tauri has already said so.
+            if !message.contains("Could not find the webview runtime") {
+                startup_error(&message);
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Tell the user the window couldn't open. The usual cause is a missing or
+/// broken WebView2, which the window is drawn with.
+fn startup_error(detail: &str) {
+    let text = format!(
+        "fileconv couldn't open its window.\n\n{detail}\n\n\
+         fileconv needs the Microsoft Edge WebView2 Runtime, which comes with \
+         Windows 11. If it's missing or damaged, install it from \
+         https://go.microsoft.com/fwlink/p/?LinkId=2124703 and try again.\n\n\
+         Converting from the command line works without it (except to PDF)."
+    );
+    #[cfg(windows)]
+    // SAFETY: both strings are valid, null-terminated and outlive the call.
+    unsafe {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            &HSTRING::from("fileconv"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
 }
 
 /// What the window needs to know about a file that was added.

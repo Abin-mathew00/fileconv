@@ -1,0 +1,63 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds the portable .exe and the installer and
+# attaches them to a draft GitHub release, to check and publish by hand.
+# Running it manually builds the same files as a workflow artifact only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} doesn't match version $version in tauri.conf.json"
+          }
+      - run: npm ci
+      - run: python scripts/licenses.py --check
+      - run: npm run tauri build
+      - name: Collect the files
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item src-tauri/target/release/fileconv.exe "release/fileconv-$version-portable.exe"
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "release/fileconv-$version-setup.exe"
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md release/
+          Push-Location release
+          Get-ChildItem -File | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content SHA256SUMS
+          Get-Content SHA256SUMS
+          Pop-Location
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fileconv-release
+          path: release/
+      - name: Create a draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" --draft --generate-notes --title "fileconv ${{ github.ref_name }}" (Get-ChildItem release -File).FullName

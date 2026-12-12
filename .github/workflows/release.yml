@@ -47,9 +47,11 @@ jobs:
           Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "release/fileconv-$version-setup.exe"
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md release/
           Push-Location release
-          Get-ChildItem -File | ForEach-Object {
+          # LF line endings, so `sha256sum -c` works on any system.
+          $sums = Get-ChildItem -File | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Set-Content SHA256SUMS
+          }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS", ($sums -join "`n") + "`n")
           Get-Content SHA256SUMS
           Pop-Location
       - uses: actions/upload-artifact@v7

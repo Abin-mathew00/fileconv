@@ -39,13 +39,57 @@ jobs:
       - run: python scripts/licenses.py --check
       - run: npm run tauri build
       - name: Collect the files
+        id: collect
         shell: pwsh
         run: |
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          New-Item -ItemType Directory release | Out-Null
-          Copy-Item src-tauri/target/release/fileconv.exe "release/fileconv-$version-portable.exe"
-          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "release/fileconv-$version-setup.exe"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory release, binaries | Out-Null
+          Copy-Item src-tauri/target/release/fileconv.exe "binaries/fileconv-$version-portable.exe"
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "binaries/fileconv-$version-setup.exe"
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md release/
+
+      # Signing through SignPath (see CODE_SIGNING_POLICY.md). It stays off
+      # until the repository variable SIGNPATH_ORGANIZATION_ID is set; then an
+      # approver must approve each request on SignPath before the job goes on.
+      - name: Upload the files to sign
+        id: upload-unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: binaries/
+      - name: Sign with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        # v3.2, pinned to a commit because it handles the files we release.
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: fileconv
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Leaves time for an approver to approve the request.
+          wait-for-completion-timeout-in-seconds: 21600
+          output-artifact-directory: signed
+          parameters: |
+            version: ${{ toJSON(steps.collect.outputs.version) }}
+      - name: Use the signed files
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          Get-ChildItem signed -Recurse -Filter *.exe | ForEach-Object {
+            $signature = Get-AuthenticodeSignature $_.FullName
+            if ($signature.Status -ne "Valid") { throw "$($_.Name) is not validly signed: $($signature.Status)" }
+            "$($_.Name): signed by $($signature.SignerCertificate.Subject)"
+          }
+          Remove-Item binaries -Recurse
+          Move-Item signed binaries
+      - name: Write checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem binaries -Recurse -Filter *.exe | Copy-Item -Destination release/
           Push-Location release
           # LF line endings, so `sha256sum -c` works on any system.
           $sums = Get-ChildItem -File | ForEach-Object {
@@ -62,4 +106,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" --draft --generate-notes --title "fileconv ${{ github.ref_name }}" (Get-ChildItem release -File).FullName
+        run: |
+          $notes = "Download ``fileconv-*-setup.exe`` to install, or ``fileconv-*-portable.exe`` to run without installing. See the [code signing policy](https://github.com/Abin-mathew00/fileconv/blob/main/CODE_SIGNING_POLICY.md)."
+          gh release create "${{ github.ref_name }}" --draft --generate-notes --notes $notes --title "fileconv ${{ github.ref_name }}" (Get-ChildItem release -File).FullName

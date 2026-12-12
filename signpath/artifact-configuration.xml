@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paste this into the SignPath project as its artifact configuration.
+  The release workflow uploads one ZIP holding the two files below and passes
+  the app version as the "version" parameter. SignPath refuses to sign files
+  whose version details don't match.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="fileconv-${version}-portable.exe"
+             product-name="fileconv" product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="fileconv-${version}-setup.exe"
+             product-name="fileconv" product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

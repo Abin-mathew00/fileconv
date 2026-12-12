@@ -61,6 +61,12 @@ Audio/video tests are skipped unless `FILECONV_FFMPEG` points at the pack's
 `ffmpeg.exe`. The pack itself is built by `ffmpeg-pack/build.sh` in GitHub
 Actions (see `.github/workflows/ffmpeg-pack.yml`).
 
+## Code signing policy
+
+Releases will be signed through the SignPath Foundation's free programme for
+open-source projects once it approves fileconv; see the
+[code signing policy](CODE_SIGNING_POLICY.md).
+
 ## Licence
 
 MIT

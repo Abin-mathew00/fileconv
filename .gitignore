@@ -5,3 +5,4 @@ src-tauri/gen/
 ffmpeg-pack/work/
 ffmpeg-pack/out/
 __pycache__/
+release-test/

@@ -1,0 +1,20 @@
+[package]
+name = "fileconv"
+version = "0.1.0"
+description = "Lightweight offline file converter for Windows"
+license = "MIT"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+# Optimise for a small download. Panics deliberately still unwind (no
+# `panic = "abort"`), so one corrupt file can't take down a whole batch.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

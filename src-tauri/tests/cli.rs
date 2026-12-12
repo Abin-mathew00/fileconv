@@ -158,3 +158,21 @@ fn rejects_bad_arguments() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("--to"));
 }
+
+#[test]
+fn same_names_from_different_folders_both_survive() {
+    let (a, first) = sample("sample.png", "photo.png");
+    let (b, second) = sample("sample.png", "photo.png");
+    let out = tempfile::tempdir().unwrap();
+    let output = fileconv(&[
+        &first,
+        &second,
+        Path::new("--to"),
+        Path::new("webp"),
+        Path::new("--out"),
+        out.path(),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(names(out.path()), ["photo (1).webp", "photo.webp"]);
+    drop((a, b));
+}

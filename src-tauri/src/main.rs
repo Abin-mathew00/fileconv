@@ -6,8 +6,12 @@ mod core;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use tauri::async_runtime::spawn_blocking;
+use tauri::ipc::Channel;
+use tauri::State;
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -18,7 +22,8 @@ fn main() -> ExitCode {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![inspect, convert])
+        .manage(CancelFlag::default())
+        .invoke_handler(tauri::generate_handler![inspect, convert, cancel])
         .run(tauri::generate_context!())
         .expect("failed to start fileconv");
     ExitCode::SUCCESS
@@ -61,15 +66,61 @@ async fn inspect(paths: Vec<PathBuf>) -> Result<Vec<FileInfo>, String> {
     .map_err(|e| e.to_string())
 }
 
-/// Convert one file and return where the result was saved.
+/// Progress of a batch, sent to the window as it happens.
+#[derive(serde::Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum Progress {
+    Started { index: usize },
+    Done { index: usize, saved: PathBuf },
+    Failed { index: usize, message: String },
+    Cancelled { index: usize },
+}
+
+/// Set by the Cancel button; cleared when a batch starts.
+#[derive(Default)]
+struct CancelFlag(Arc<AtomicBool>);
+
+/// Convert the files in parallel, sending progress through `on_progress`.
 #[tauri::command]
-async fn convert(path: PathBuf, to: String, out_dir: Option<PathBuf>) -> Result<PathBuf, String> {
+async fn convert(
+    paths: Vec<PathBuf>,
+    to: String,
+    out_dir: Option<PathBuf>,
+    on_progress: Channel<Progress>,
+    cancel: State<'_, CancelFlag>,
+) -> Result<(), String> {
+    let cancel = cancel.0.clone();
+    cancel.store(false, Ordering::SeqCst);
     spawn_blocking(move || {
-        core::convert_file(&path, &to, out_dir.as_deref(), &core::Options::default())
+        let options = core::Options::default();
+        core::convert_batch(
+            &paths,
+            &to,
+            out_dir.as_deref(),
+            &options,
+            &cancel,
+            |update| {
+                let progress = match update {
+                    core::Update::Started { index } => Progress::Started { index },
+                    core::Update::Done { index, saved } => Progress::Done { index, saved },
+                    core::Update::Failed { index, error } => Progress::Failed {
+                        index,
+                        message: error.to_string(),
+                    },
+                    core::Update::Cancelled { index } => Progress::Cancelled { index },
+                };
+                // Only fails if the window has gone, and then nobody is listening.
+                let _ = on_progress.send(progress);
+            },
+        );
     })
     .await
-    .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cancel(flag: State<'_, CancelFlag>) {
+    flag.0.store(true, Ordering::SeqCst);
 }
 
 /// A windowed app starts without a console, so borrow the terminal's one.

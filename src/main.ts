@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -10,11 +10,21 @@ interface FileInfo {
   error: string | null;
 }
 
+/** Progress of one file in a batch, sent by the backend. */
+type Progress =
+  | { state: "started"; index: number }
+  | { state: "done"; index: number; saved: string }
+  | { state: "failed"; index: number; message: string }
+  | { state: "cancelled"; index: number };
+
 type State = "ready" | "busy" | "done" | "failed";
 
 interface Row extends FileInfo {
   state: State;
   message: string;
+  /** Formats this file has already been converted to, so they aren't redone. */
+  doneAs: string[];
+  element?: HTMLLIElement;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,8 +35,10 @@ const outLabel = $<HTMLSpanElement>("out-label");
 const outChange = $<HTMLButtonElement>("out-change");
 const outReset = $<HTMLButtonElement>("out-reset");
 const convertButton = $<HTMLButtonElement>("convert");
+const cancelButton = $<HTMLButtonElement>("cancel");
 const clearButton = $<HTMLButtonElement>("clear");
 const addButton = $<HTMLButtonElement>("add");
+const progress = $<HTMLProgressElement>("progress");
 const summary = $<HTMLSpanElement>("summary");
 
 let rows: Row[] = [];
@@ -51,24 +63,38 @@ async function addFiles(paths: string[]) {
       message:
         (info.error && sentence(info.error)) ??
         (unsupported ? `${info.format.toUpperCase() || "This file type"} isn't supported` : ""),
+      doneAs: [],
     });
   }
-  status = "";
+  if (!busy) status = "";
   render();
 }
 
+const convertible = (row: Row) => !row.error && row.targets.length > 0;
+
 /** Formats every convertible file in the list can be turned into. */
 function commonTargets(): string[] {
-  const usable = rows.filter((row) => !row.error && row.targets.length > 0);
+  const usable = rows.filter(convertible);
   if (usable.length === 0) return [];
   return usable[0].targets.filter((t) => usable.every((row) => row.targets.includes(t)));
 }
 
+/** Files that still need converting to `to`. */
+const pending = (to: string) =>
+  rows.filter((row) => convertible(row) && row.targets.includes(to) && !row.doneAs.includes(to));
+
+/** Refresh one file's line without rebuilding the list. */
+function showRow(row: Row) {
+  if (!row.element) return;
+  row.element.className = row.state;
+  row.element.querySelector(".message")!.textContent = row.message;
+}
+
+/** Rebuild the list and refresh the controls. */
 function render() {
   list.replaceChildren(
-    ...rows.map((row, index) => {
+    ...rows.map((row) => {
       const item = document.createElement("li");
-      item.className = row.state;
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = fileName(row.path);
@@ -78,7 +104,6 @@ function render() {
       kind.textContent = row.format.toUpperCase();
       const message = document.createElement("span");
       message.className = "message";
-      message.textContent = row.message;
       const remove = document.createElement("button");
       remove.className = "remove";
       remove.textContent = "×";
@@ -86,72 +111,110 @@ function render() {
       remove.setAttribute("aria-label", `Remove ${fileName(row.path)}`);
       remove.disabled = busy;
       remove.onclick = () => {
-        rows.splice(index, 1);
+        rows = rows.filter((other) => other !== row);
         status = "";
         render();
       };
       item.append(name, kind, message, remove);
+      row.element = item;
+      showRow(row);
       return item;
     }),
   );
+  updateControls();
+}
 
+function updateControls() {
   const previous = format.value;
   const targets = commonTargets();
-  format.replaceChildren(
-    ...targets.map((target) => new Option(target.toUpperCase(), target)),
-  );
-  if (targets.includes(previous)) format.value = previous;
+  const options = targets.map((target) => target.toUpperCase()).join();
+  if ([...format.options].map((o) => o.text).join() !== options) {
+    format.replaceChildren(...targets.map((t) => new Option(t.toUpperCase(), t)));
+    if (targets.includes(previous)) format.value = previous;
+  }
 
   drop.classList.toggle("compact", rows.length > 0);
   format.disabled = busy || targets.length === 0;
-  convertButton.disabled = busy || targets.length === 0;
+  convertButton.hidden = busy;
+  convertButton.disabled = targets.length === 0 || pending(format.value).length === 0;
+  cancelButton.hidden = !busy;
   clearButton.disabled = busy || rows.length === 0;
-  addButton.disabled = busy;
   outChange.disabled = busy;
   outReset.disabled = busy;
   outReset.hidden = outDir === null;
   outLabel.textContent = outDir ? `Save to ${outDir}` : "Save next to the originals";
-  const noCommonFormat =
-    targets.length === 0 && rows.some((row) => !row.error && row.targets.length > 0);
+  progress.hidden = !busy;
+
+  const noCommonFormat = targets.length === 0 && rows.some(convertible);
   summary.textContent =
     status || (noCommonFormat ? "These files have no format in common. Remove some to continue." : "");
 }
 
 async function convertAll() {
   const to = format.value;
-  const jobs = rows.filter((row) => !row.error && row.targets.includes(to));
+  const jobs = pending(to);
+  if (jobs.length === 0) return;
   busy = true;
-  status = "";
   for (const row of jobs) {
     row.state = "ready";
     row.message = "Waiting";
   }
-  render();
-
   let done = 0;
   let failed = 0;
-  for (const row of jobs) {
-    row.state = "busy";
-    row.message = "Converting…";
-    render();
-    try {
-      const saved = await invoke<string>("convert", { path: row.path, to, outDir });
-      row.state = "done";
-      row.message = `Saved as ${fileName(saved)}`;
-      done++;
-    } catch (error) {
-      row.state = "failed";
-      row.message = sentence(String(error));
-      failed++;
+  let cancelled = 0;
+  const showStatus = () => {
+    const finished = done + failed + cancelled;
+    progress.max = jobs.length;
+    progress.value = finished;
+    status = `Converted ${finished} of ${jobs.length}`;
+  };
+  showStatus();
+  render();
+
+  const channel = new Channel<Progress>();
+  channel.onmessage = (update) => {
+    const row = jobs[update.index];
+    switch (update.state) {
+      case "started":
+        row.state = "busy";
+        row.message = "Converting…";
+        break;
+      case "done":
+        row.state = "done";
+        row.message = `Saved as ${fileName(update.saved)}`;
+        row.doneAs.push(to);
+        done++;
+        break;
+      case "failed":
+        row.state = "failed";
+        row.message = sentence(update.message);
+        failed++;
+        break;
+      case "cancelled":
+        row.state = "ready";
+        row.message = "Cancelled";
+        cancelled++;
+        break;
     }
-    status = `Converting ${done + failed} of ${jobs.length}…`;
-    render();
+    showRow(row);
+    showStatus();
+    updateControls();
+  };
+
+  try {
+    await invoke("convert", { paths: jobs.map((row) => row.path), to, outDir, onProgress: channel });
+  } catch (error) {
+    failed = jobs.length - done;
+    status = sentence(String(error));
   }
+  // Let any progress messages still in flight arrive first.
+  await new Promise((resolve) => setTimeout(resolve, 0));
 
   busy = false;
-  status = failed
-    ? `${done} converted, ${failed} failed`
-    : `${done} converted`;
+  const parts = [`${done} converted`];
+  if (failed) parts.push(`${failed} failed`);
+  if (cancelled) parts.push(`${cancelled} cancelled`);
+  status = parts.join(", ");
   render();
 }
 
@@ -164,13 +227,13 @@ outChange.onclick = async () => {
   const picked = await open({ directory: true, title: "Save converted files to" });
   if (picked) {
     outDir = picked;
-    render();
+    updateControls();
   }
 };
 
 outReset.onclick = () => {
   outDir = null;
-  render();
+  updateControls();
 };
 
 clearButton.onclick = () => {
@@ -179,12 +242,20 @@ clearButton.onclick = () => {
   render();
 };
 
+format.onchange = updateControls;
 convertButton.onclick = convertAll;
+cancelButton.onclick = () => {
+  cancelButton.disabled = true;
+  status = "Cancelling…";
+  updateControls();
+  void invoke("cancel").finally(() => (cancelButton.disabled = false));
+};
 
 await getCurrentWebview().onDragDropEvent((event) => {
   const kind = event.payload.type;
   drop.classList.toggle("over", kind === "enter" || kind === "over");
-  if (kind === "drop" && !busy) void addFiles(event.payload.paths);
+  // Files dropped during a batch join the list for the next run.
+  if (kind === "drop") void addFiles(event.payload.paths);
 });
 
 render();

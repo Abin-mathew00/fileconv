@@ -5,7 +5,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::core::{convert_file, Options};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::core::{convert_batch, Options, Update};
 
 const USAGE: &str = "\
 Usage: fileconv <files>... --to <format> [--out <folder>]
@@ -36,34 +38,49 @@ enum Command {
 
 /// Exit codes: 0 all converted, 1 at least one file failed, 2 bad arguments.
 pub fn run(args: Vec<OsString>) -> ExitCode {
-    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    let (out, err) = (std::io::stdout(), std::io::stderr());
     let job = match parse(args) {
         Ok(Command::Convert(job)) => job,
         Ok(Command::Help) => {
-            say!(out, "{USAGE}");
+            say!(out.lock(), "{USAGE}");
             return ExitCode::SUCCESS;
         }
         Ok(Command::Version) => {
-            say!(out, "fileconv {}", env!("CARGO_PKG_VERSION"));
+            say!(out.lock(), "fileconv {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Err(message) => {
-            say!(err, "{message}\n\n{USAGE}");
+            say!(err.lock(), "{message}\n\n{USAGE}");
             return ExitCode::from(2);
         }
     };
 
-    let mut failed = false;
-    for file in &job.files {
-        match convert_file(file, &job.to, job.out_dir.as_deref(), &Options::default()) {
-            Ok(saved) => say!(out, "{} -> {}", file.display(), saved.display()),
-            Err(e) => {
-                failed = true;
-                say!(err, "{}: {e}", file.display());
+    let failed = AtomicBool::new(false);
+    let never = AtomicBool::new(false);
+    let files = &job.files;
+    convert_batch(
+        files,
+        &job.to,
+        job.out_dir.as_deref(),
+        &Options::default(),
+        &never,
+        |update| match update {
+            Update::Done { index, saved } => {
+                say!(
+                    out.lock(),
+                    "{} -> {}",
+                    files[index].display(),
+                    saved.display()
+                );
             }
-        }
-    }
-    ExitCode::from(u8::from(failed))
+            Update::Failed { index, error } => {
+                failed.store(true, Ordering::Relaxed);
+                say!(err.lock(), "{}: {error}", files[index].display());
+            }
+            Update::Started { .. } | Update::Cancelled { .. } => {}
+        },
+    );
+    ExitCode::from(u8::from(failed.into_inner()))
 }
 
 fn parse(args: Vec<OsString>) -> Result<Command, String> {

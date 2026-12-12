@@ -8,6 +8,8 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 
 pub use error::Error;
 
@@ -102,6 +104,49 @@ pub fn convert_file(
     save_without_overwriting(temp, dir, stem, &to)
 }
 
+/// What happened to one file of a batch. `index` is its position in the list.
+pub enum Update {
+    Started { index: usize },
+    Done { index: usize, saved: PathBuf },
+    Failed { index: usize, error: Error },
+    Cancelled { index: usize },
+}
+
+/// Convert many files in parallel, reporting each step through `report`.
+///
+/// Uses one thread per CPU core but one, so the computer stays responsive.
+/// Once `cancel` is set, files already being converted finish, and the rest
+/// are reported as cancelled. Every file gets exactly one final update.
+pub fn convert_batch(
+    files: &[PathBuf],
+    to: &str,
+    out_dir: Option<&Path>,
+    options: &Options,
+    cancel: &AtomicBool,
+    report: impl Fn(Update) + Sync,
+) {
+    let cores = thread::available_parallelism().map_or(1, |n| n.get());
+    let workers = (cores - 1).clamp(1, files.len().max(1));
+    let next = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(file) = files.get(index) else { break };
+                if cancel.load(Ordering::Relaxed) {
+                    report(Update::Cancelled { index });
+                    continue;
+                }
+                report(Update::Started { index });
+                report(match convert_file(file, to, out_dir, options) {
+                    Ok(saved) => Update::Done { index, saved },
+                    Err(error) => Update::Failed { index, error },
+                });
+            });
+        }
+    });
+}
+
 fn save_without_overwriting(
     mut temp: tempfile::TempPath,
     dir: &Path,
@@ -165,6 +210,55 @@ mod tests {
         let (from, targets) = targets_for(&samples().join("sample.png")).unwrap();
         assert_eq!(from, "png");
         assert_eq!(targets, ["jpg", "webp", "bmp", "gif", "tiff", "ico"]);
+    }
+
+    #[test]
+    fn batch_reports_every_file_once_and_stops_on_cancel() {
+        use std::sync::Mutex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<_> = (0..20)
+            .map(|i| {
+                let file = dir.path().join(format!("{i}.png"));
+                std::fs::copy(samples().join("sample.png"), &file).unwrap();
+                file
+            })
+            .collect();
+        let cancel = AtomicBool::new(false);
+        let (done, cancelled, started) = (
+            Mutex::new(Vec::new()),
+            Mutex::new(Vec::new()),
+            AtomicUsize::new(0),
+        );
+
+        convert_batch(
+            &files,
+            "jpg",
+            None,
+            &Options::default(),
+            &cancel,
+            |update| match update {
+                Update::Started { .. } => {
+                    // Cancel once a few files are under way.
+                    if started.fetch_add(1, Ordering::SeqCst) == 2 {
+                        cancel.store(true, Ordering::SeqCst);
+                    }
+                }
+                Update::Done { index, .. } => done.lock().unwrap().push(index),
+                Update::Cancelled { index } => cancelled.lock().unwrap().push(index),
+                Update::Failed { error, .. } => panic!("{error}"),
+            },
+        );
+
+        let (done, cancelled) = (done.into_inner().unwrap(), cancelled.into_inner().unwrap());
+        let mut all: Vec<_> = done.iter().chain(&cancelled).copied().collect();
+        all.sort();
+        assert_eq!(all, (0..20).collect::<Vec<_>>(), "each file reported once");
+        assert!(!cancelled.is_empty(), "cancel stopped the rest");
+        assert_eq!(done.len(), started.into_inner(), "started files finished");
+        for index in done {
+            assert!(dir.path().join(format!("{index}.jpg")).exists());
+        }
     }
 
     #[test]

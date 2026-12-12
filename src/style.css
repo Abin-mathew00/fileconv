@@ -103,3 +103,8 @@ footer {
   white-space: nowrap;
   max-width: 50%;
 }
+
+#progress {
+  flex: 1;
+  min-width: 6rem;
+}

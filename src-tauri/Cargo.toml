@@ -9,7 +9,9 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 tauri = { version = "2", features = [] }
+tempfile = "3.27.0"
 
 # Optimise for a small download. Panics deliberately still unwind (no
 # `panic = "abort"`), so one corrupt file can't take down a whole batch.
@@ -18,3 +20,6 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_System_Console"] }

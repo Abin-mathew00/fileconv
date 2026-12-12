@@ -1,7 +1,9 @@
 # Tests a fileconv release in Windows Sandbox, a throwaway clean Windows.
 # Needs Windows 11 Pro with Windows Sandbox turned on.
 #   scripts/sandbox-test.ps1 -Release <folder with the release files>
-param([Parameter(Mandatory)][string]$Release, [int]$TimeoutMinutes = 20)
+# -InstallWebView2 installs Microsoft's WebView2 runtime inside the Sandbox
+# first, for Sandbox builds whose built-in copy doesn't start.
+param([Parameter(Mandatory)][string]$Release, [int]$TimeoutMinutes = 20, [switch]$InstallWebView2)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
 $base = Join-Path ([IO.Path]::GetTempPath()) ("fileconv-sandbox-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -11,6 +13,7 @@ Copy-Item "$Release\*" $kit
 New-Item -ItemType Directory "$kit\samples" | Out-Null
 Copy-Item "$root\tests\samples\*" "$kit\samples"
 Copy-Item "$PSScriptRoot\sandbox\smoke.ps1", "$PSScriptRoot\startup.ps1" $kit
+if ($InstallWebView2) { Set-Content "$kit\install-webview2" "yes" }
 
 @"
 <Configuration>

@@ -53,6 +53,7 @@ for ($run = 1; $run -le $Runs; $run++) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process $Exe -PassThru
     while (-not [Windows]::PageShown($process.Id)) {
+        if ($process.HasExited) { throw "fileconv exited with code $($process.ExitCode) before showing its page" }
         if ($watch.ElapsedMilliseconds -gt 30000) { $process.Kill(); throw "No page after 30 s" }
         Start-Sleep -Milliseconds 10
     }

@@ -37,6 +37,16 @@ Say ("Windows {0}" -f [Environment]::OSVersion.Version)
 $wv = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
 Say ("WebView2 {0}" -f $(if ($wv) { $wv.pv } else { "not registered (may still be built in)" }))
 
+if (Test-Path "$kit\install-webview2") {
+    Check "install the WebView2 runtime in the Sandbox" {
+        $bootstrapper = "$work\MicrosoftEdgeWebview2Setup.exe"
+        Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $bootstrapper -UseBasicParsing
+        $p = Start-Process $bootstrapper -ArgumentList "/silent /install" -Wait -PassThru
+        $wv = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+        "exit {0}, now {1}" -f $p.ExitCode, $(if ($wv) { $wv.pv } else { "not registered" })
+    }
+}
+
 $portable = Get-ChildItem "$kit\fileconv-*-portable.exe" | Select-Object -First 1
 $setup = Get-ChildItem "$kit\fileconv-*-setup.exe" | Select-Object -First 1
 Copy-Item $portable.FullName "$work\fileconv.exe"

@@ -42,7 +42,7 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn converts_png_to_jpg_on_white_and_keeps_the_original() {
-    let (dir, file) = sample("transparent.png", "photo.png");
+    let (dir, file) = sample("sample.png", "photo.png");
     let before = fs::read(&file).unwrap();
 
     let output = to_jpg(&file);
@@ -64,7 +64,7 @@ fn converts_png_to_jpg_on_white_and_keeps_the_original() {
 
 #[test]
 fn never_overwrites() {
-    let (dir, file) = sample("transparent.png", "photo.png");
+    let (dir, file) = sample("sample.png", "photo.png");
     fs::write(dir.path().join("photo.jpg"), "mine").unwrap();
 
     assert!(to_jpg(&file).status.success());
@@ -79,14 +79,14 @@ fn never_overwrites() {
 
 #[test]
 fn handles_non_english_names() {
-    let (dir, file) = sample("transparent.png", "写真 фото é.png");
+    let (dir, file) = sample("sample.png", "写真 фото é.png");
     assert!(to_jpg(&file).status.success());
     assert!(dir.path().join("写真 фото é.jpg").exists());
 }
 
 #[test]
 fn trusts_content_over_extension() {
-    let (dir, file) = sample("transparent.png", "actually-a-png.txt");
+    let (dir, file) = sample("sample.png", "actually-a-png.txt");
     let output = to_jpg(&file);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(dir.path().join("actually-a-png.jpg").exists());
@@ -94,7 +94,7 @@ fn trusts_content_over_extension() {
 
 #[test]
 fn reports_a_damaged_file_and_carries_on() {
-    let (dir, good) = sample("transparent.png", "good.png");
+    let (dir, good) = sample("sample.png", "good.png");
     let bad = dir.path().join("bad.png");
     let data = fs::read(&good).unwrap();
     fs::write(&bad, &data[..data.len() / 2]).unwrap();
@@ -127,7 +127,7 @@ fn reports_unsupported_and_missing_files() {
 #[test]
 fn reports_a_file_in_use() {
     use std::os::windows::fs::OpenOptionsExt;
-    let (_dir, file) = sample("transparent.png", "photo.png");
+    let (_dir, file) = sample("sample.png", "photo.png");
     let _lock = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
@@ -138,7 +138,7 @@ fn reports_a_file_in_use() {
 
 #[test]
 fn saves_to_the_chosen_folder() {
-    let (dir, file) = sample("transparent.png", "photo.png");
+    let (dir, file) = sample("sample.png", "photo.png");
     let out = tempfile::tempdir().unwrap();
     let output = fileconv(&[
         &file,

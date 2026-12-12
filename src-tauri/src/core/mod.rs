@@ -15,11 +15,16 @@ pub use error::Error;
 pub struct Options {
     /// 1 (smallest) to 100 (best).
     pub jpg_quality: u8,
+    /// 0 (smallest) to 100 (best). Only used for photos; graphics stay lossless.
+    pub webp_quality: f32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { jpg_quality: 90 }
+        Self {
+            jpg_quality: 90,
+            webp_quality: 90.0,
+        }
     }
 }
 
@@ -29,7 +34,7 @@ pub trait Converter: Sync {
     fn detect(&self, header: &[u8]) -> Option<&'static str>;
 
     /// The formats `input` can be turned into; empty if it isn't supported.
-    fn can_convert(&self, input: &str) -> &'static [&'static str];
+    fn can_convert(&self, input: &str) -> Vec<&'static str>;
 
     /// Read `input` and write the result to `output`, whose extension is the
     /// target format. `output` is a temporary file, so it's fine to fail midway.
@@ -48,7 +53,6 @@ pub fn targets_for(input: &Path) -> Result<(String, Vec<&'static str>), Error> {
     let targets = CONVERTERS
         .iter()
         .flat_map(|c| c.can_convert(&from))
-        .copied()
         .collect();
     Ok((from, targets))
 }
@@ -143,6 +147,7 @@ fn normalise(format: &str) -> String {
     let format = format.trim_start_matches('.').to_lowercase();
     match format.as_str() {
         "jpeg" => "jpg".to_string(),
+        "tif" => "tiff".to_string(),
         _ => format,
     }
 }
@@ -157,9 +162,9 @@ mod tests {
 
     #[test]
     fn lists_targets_from_content() {
-        let (from, targets) = targets_for(&samples().join("transparent.png")).unwrap();
+        let (from, targets) = targets_for(&samples().join("sample.png")).unwrap();
         assert_eq!(from, "png");
-        assert_eq!(targets, ["jpg"]);
+        assert_eq!(targets, ["jpg", "webp", "bmp", "gif", "tiff", "ico"]);
     }
 
     #[test]

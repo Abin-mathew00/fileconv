@@ -1,8 +1,17 @@
 # fileconv
 
-A small, offline file converter for Windows. Early development: only PNG to JPG
-works so far. Drop files on the window (or use Add files…), pick a format and
-click Convert.
+A small, offline file converter for Windows. Early development. Drop files on
+the window (or use Add files…), pick a format and click Convert.
+
+## Supported formats
+
+Images: PNG, JPG, WEBP, BMP, GIF, TIFF and ICO, each to any of the others.
+
+- WEBP from a photo (JPG) is lossy at quality 90; from other formats it is
+  lossless, so graphics and screenshots stay sharp.
+- JPG and BMP have no transparency, so transparent areas become white.
+- ICO files get several sizes (16 px up to 256 px) to suit the picture.
+- Animated GIF and WEBP files are converted using their first frame.
 
 ## Command line
 

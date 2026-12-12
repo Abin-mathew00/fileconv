@@ -1,7 +1,8 @@
 # Third-party notices
 
-fileconv includes the following third-party software. A full list of the Rust
-crates it is built from will be added before the first release.
+fileconv includes the following third-party software. Every Rust crate and npm
+package built into fileconv.exe, with its licence text, is listed in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## Audio/video pack (optional download)
 

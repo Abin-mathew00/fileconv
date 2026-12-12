@@ -28,6 +28,8 @@ jobs:
       - run: npm run build
       - run: cargo fmt --check
         working-directory: src-tauri
+      - name: Check dependency licences
+        run: python scripts/licenses.py --check
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       # The audio/video tests need the pack: fetch the one the app would

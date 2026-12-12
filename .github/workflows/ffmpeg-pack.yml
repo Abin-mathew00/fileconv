@@ -1,0 +1,40 @@
+name: FFmpeg pack
+
+# Builds the optional audio/video pack: a small LGPL ffmpeg.exe.
+# Publishing it to a release is a separate, manual step.
+on:
+  push:
+    paths: ["ffmpeg-pack/**", ".github/workflows/ffmpeg-pack.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make diffutils tar
+          pacboy: >-
+            gcc:p nasm:p pkgconf:p
+            libvorbis:p libogg:p opus:p libvpx:p dav1d:p
+      - name: Build
+        run: ./ffmpeg-pack/build.sh
+      - name: Smoke test
+        run: ./ffmpeg-pack/smoke-test.sh ffmpeg-pack/out/ffmpeg.exe
+      - name: Package
+        run: |
+          cd ffmpeg-pack/out
+          gzip -9 -n -k ffmpeg.exe
+          sha256sum ffmpeg.exe ffmpeg.exe.gz source/* | tee SHA256SUMS
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-pack
+          path: ffmpeg-pack/out/

@@ -189,3 +189,37 @@ fn converts_markdown_to_pdf_and_html() {
     assert!(pdf.starts_with(b"%PDF-"));
     assert_eq!(names(dir.path()), ["notes.html", "notes.md", "notes.pdf"]);
 }
+
+/// Needs the audio/video pack: set FILECONV_FFMPEG to its ffmpeg.exe.
+#[test]
+fn converts_audio_when_the_pack_is_there() {
+    if std::env::var_os("FILECONV_FFMPEG").is_none() {
+        assert!(std::env::var_os("FILECONV_REQUIRE_FFMPEG").is_none());
+        eprintln!("skipped: FILECONV_FFMPEG isn't set");
+        return;
+    }
+    let (dir, input) = sample("sample.mp3", "песня.mp3");
+    let output = fileconv(&[&input, Path::new("--to"), Path::new("wav")]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let wav = fs::read(dir.path().join("песня.wav")).unwrap();
+    assert_eq!(&wav[8..12], b"WAVE");
+}
+
+#[test]
+fn says_how_to_get_the_pack() {
+    let (dir, input) = sample("sample.mp3", "song.mp3");
+    let output = Command::new(env!("CARGO_BIN_EXE_fileconv"))
+        .arg(&input)
+        .args(["--to", "wav"])
+        .env("FILECONV_FFMPEG", dir.path().join("missing.exe"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("isn't installed yet"), "{stderr}");
+    assert!(stderr.contains("fileconv --get-media-pack"), "{stderr}");
+}

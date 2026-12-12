@@ -802,9 +802,11 @@ dependencies = [
 name = "fileconv"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "image",
  "pulldown-cmark",
  "serde",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

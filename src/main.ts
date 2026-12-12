@@ -7,12 +7,21 @@ interface FileInfo {
   path: string;
   format: string;
   targets: string[];
+  /** Audio and video, which need the optional pack. */
+  needs_pack: boolean;
   error: string | null;
+}
+
+/** Whether the audio/video pack is installed. */
+interface PackStatus {
+  installed: boolean;
+  download_size: number;
 }
 
 /** Progress of one file in a batch, sent by the backend. */
 type Progress =
   | { state: "started"; index: number }
+  | { state: "progress"; index: number; fraction: number }
   | { state: "done"; index: number; saved: string }
   | { state: "failed"; index: number; message: string }
   | { state: "cancelled"; index: number };
@@ -40,12 +49,21 @@ const clearButton = $<HTMLButtonElement>("clear");
 const addButton = $<HTMLButtonElement>("add");
 const progress = $<HTMLProgressElement>("progress");
 const summary = $<HTMLSpanElement>("summary");
+const packBox = $<HTMLElement>("pack");
+const packText = $<HTMLParagraphElement>("pack-text");
+const packGet = $<HTMLButtonElement>("pack-get");
+const packCancel = $<HTMLButtonElement>("pack-cancel");
+const packProgress = $<HTMLProgressElement>("pack-progress");
 
 let rows: Row[] = [];
 let outDir: string | null = null;
 let busy = false;
 /** Progress or the outcome of the last run, shown under the buttons. */
 let status = "";
+let pack: PackStatus = await invoke<PackStatus>("pack_status");
+/** Set while the audio/video pack is downloading. */
+let downloading = false;
+let packError = "";
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -124,6 +142,9 @@ function render() {
   updateControls();
 }
 
+/** Files in the list that can't be converted until the pack is installed. */
+const waitingForPack = () => !pack.installed && rows.some((row) => convertible(row) && row.needs_pack);
+
 function updateControls() {
   const previous = format.value;
   const targets = commonTargets();
@@ -136,7 +157,8 @@ function updateControls() {
   drop.classList.toggle("compact", rows.length > 0);
   format.disabled = busy || targets.length === 0;
   convertButton.hidden = busy;
-  convertButton.disabled = targets.length === 0 || pending(format.value).length === 0;
+  convertButton.disabled =
+    targets.length === 0 || pending(format.value).length === 0 || waitingForPack() || downloading;
   cancelButton.hidden = !busy;
   clearButton.disabled = busy || rows.length === 0;
   outChange.disabled = busy;
@@ -144,6 +166,16 @@ function updateControls() {
   outReset.hidden = outDir === null;
   outLabel.textContent = outDir ? `Save to ${outDir}` : "Save next to the originals";
   progress.hidden = !busy;
+
+  packBox.hidden = !waitingForPack() && !downloading;
+  packGet.hidden = downloading;
+  packCancel.hidden = !downloading;
+  packProgress.hidden = !downloading;
+  const megabytes = Math.round(pack.download_size / 1e6);
+  packText.textContent = downloading
+    ? "Downloading the audio/video pack…"
+    : packError ||
+      `Audio and video need the free audio/video pack (${megabytes} MB, downloaded once from fileconv's GitHub page).`;
 
   const noCommonFormat = targets.length === 0 && rows.some(convertible);
   summary.textContent =
@@ -162,10 +194,13 @@ async function convertAll() {
   let done = 0;
   let failed = 0;
   let cancelled = 0;
+  /** How far along each file under way is, for long audio/video files. */
+  const fractions = new Map<number, number>();
   const showStatus = () => {
     const finished = done + failed + cancelled;
+    const partly = [...fractions.values()].reduce((sum, f) => sum + f, 0);
     progress.max = jobs.length;
-    progress.value = finished;
+    progress.value = finished + partly;
     status = `Converted ${finished} of ${jobs.length}`;
   };
   showStatus();
@@ -178,6 +213,10 @@ async function convertAll() {
       case "started":
         row.state = "busy";
         row.message = "Converting…";
+        break;
+      case "progress":
+        row.message = `Converting… ${Math.floor(update.fraction * 100)}%`;
+        fractions.set(update.index, update.fraction);
         break;
       case "done":
         row.state = "done";
@@ -196,9 +235,11 @@ async function convertAll() {
         cancelled++;
         break;
     }
+    if (update.state !== "progress" && update.state !== "started") fractions.delete(update.index);
     showRow(row);
     showStatus();
-    updateControls();
+    if (update.state === "progress") summary.textContent = status;
+    else updateControls();
   };
 
   try {
@@ -217,6 +258,29 @@ async function convertAll() {
   status = parts.join(", ");
   render();
 }
+
+packGet.onclick = async () => {
+  downloading = true;
+  packError = "";
+  packProgress.removeAttribute("value");
+  updateControls();
+  const channel = new Channel<{ done: number; total: number }>();
+  channel.onmessage = ({ done, total }) => {
+    packProgress.max = total;
+    packProgress.value = done;
+    packText.textContent = `Downloading the audio/video pack… ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB`;
+  };
+  try {
+    await invoke("install_pack", { onProgress: channel });
+  } catch (error) {
+    packError = String(error) === "cancelled" ? "" : sentence(String(error));
+  }
+  pack = await invoke<PackStatus>("pack_status");
+  downloading = false;
+  updateControls();
+};
+
+packCancel.onclick = () => void invoke("cancel");
 
 addButton.onclick = async () => {
   const picked = await open({ multiple: true, title: "Add files" });

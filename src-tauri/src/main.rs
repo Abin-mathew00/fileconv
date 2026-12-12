@@ -23,7 +23,13 @@ fn main() -> ExitCode {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(CancelFlag::default())
-        .invoke_handler(tauri::generate_handler![inspect, convert, cancel])
+        .invoke_handler(tauri::generate_handler![
+            inspect,
+            convert,
+            cancel,
+            pack_status,
+            install_pack
+        ])
         .run(tauri::generate_context!())
         .expect("failed to start fileconv");
     ExitCode::SUCCESS
@@ -35,6 +41,8 @@ struct FileInfo {
     path: PathBuf,
     format: String,
     targets: Vec<&'static str>,
+    /// True for audio and video, which need the optional pack.
+    needs_pack: bool,
     error: Option<String>,
 }
 
@@ -49,6 +57,7 @@ async fn inspect(paths: Vec<PathBuf>) -> Result<Vec<FileInfo>, String> {
             .map(|path| match core::targets_for(&path) {
                 Ok((format, targets)) => FileInfo {
                     path,
+                    needs_pack: core::needs_pack(&format),
                     format,
                     targets,
                     error: None,
@@ -57,6 +66,7 @@ async fn inspect(paths: Vec<PathBuf>) -> Result<Vec<FileInfo>, String> {
                     path,
                     format: String::new(),
                     targets: Vec::new(),
+                    needs_pack: false,
                     error: Some(e.to_string()),
                 },
             })
@@ -69,8 +79,10 @@ async fn inspect(paths: Vec<PathBuf>) -> Result<Vec<FileInfo>, String> {
 /// Progress of a batch, sent to the window as it happens.
 #[derive(serde::Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
+#[allow(clippy::enum_variant_names)]
 enum Progress {
     Started { index: usize },
+    Progress { index: usize, fraction: f32 },
     Done { index: usize, saved: PathBuf },
     Failed { index: usize, message: String },
     Cancelled { index: usize },
@@ -102,6 +114,9 @@ async fn convert(
             |update| {
                 let progress = match update {
                     core::Update::Started { index } => Progress::Started { index },
+                    core::Update::Progress { index, fraction } => {
+                        Progress::Progress { index, fraction }
+                    }
                     core::Update::Done { index, saved } => Progress::Done { index, saved },
                     core::Update::Failed { index, error } => Progress::Failed {
                         index,
@@ -121,6 +136,57 @@ async fn convert(
 #[tauri::command]
 fn cancel(flag: State<'_, CancelFlag>) {
     flag.0.store(true, Ordering::SeqCst);
+}
+
+/// Whether the audio/video pack is installed, and how big its download is.
+#[derive(serde::Serialize)]
+struct PackStatus {
+    installed: bool,
+    download_size: u64,
+}
+
+#[tauri::command]
+fn pack_status() -> PackStatus {
+    PackStatus {
+        installed: core::pack::ffmpeg().is_some(),
+        download_size: core::pack::DOWNLOAD_SIZE,
+    }
+}
+
+/// Download progress of the pack: (bytes so far, total bytes).
+#[derive(serde::Serialize)]
+struct Downloaded {
+    done: u64,
+    total: u64,
+}
+
+/// Download and install the pack. The Cancel button stops it.
+#[tauri::command]
+async fn install_pack(
+    on_progress: Channel<Downloaded>,
+    cancel: State<'_, CancelFlag>,
+) -> Result<(), String> {
+    let cancel = cancel.0.clone();
+    cancel.store(false, Ordering::SeqCst);
+    spawn_blocking(move || {
+        let progress = |done, total| {
+            let _ = on_progress.send(Downloaded { done, total });
+        };
+        core::pack::install(&progress, &cancel)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Capitalise the first letter of a message for display.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// A windowed app starts without a console, so borrow the terminal's one.

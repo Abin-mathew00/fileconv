@@ -9,9 +9,11 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+flate2 = "1.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tiff", "ico"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 serde = { version = "1.0.230", features = ["derive"] }
+sha2 = "0.11"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2.9.0"
 tempfile = "3.27.0"
@@ -29,5 +31,5 @@ strip = true
 
 [target."cfg(windows)".dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Networking_WinHttp", "Win32_System_Threading"] }
 windows-sys = { version = "0.101.0", features = ["Win32_System_Console"] }

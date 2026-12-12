@@ -21,6 +21,21 @@ Documents: TXT, MD (Markdown) and HTML to PDF, and MD to HTML.
   or styles from the internet are left out. Local pictures are included.
 - Markdown supports tables, task lists, footnotes and strikethrough.
 
+Audio: MP3, WAV, FLAC, OGG and M4A, each to any of the others (also reads AAC,
+OPUS, WMA and AIFF). Video: MP4, MKV, WEBM and AVI, each to any of the others or
+to GIF, or to any audio format to keep just the sound (also reads MOV and WMV).
+
+- Audio and video need the free audio/video pack, a small build of
+  [FFmpeg](https://ffmpeg.org) made for fileconv (a 9 MB download). The app
+  offers to download it the first time you add an audio or video file, from
+  this project's GitHub releases, and checks its SHA-256 before using it. From
+  the command line: `fileconv --get-media-pack`.
+- MP4, MKV and M4A use Windows' own H.264 and AAC encoders (Media Foundation).
+  Windows "N" editions need the free Media Feature Pack for those three.
+- WEBM uses VP9 and Opus, AVI uses MPEG-4 and MP3, OGG uses Vorbis.
+- GIFs are at most 480 px wide at 12 frames a second, to keep them small.
+- Subtitles aren't carried over.
+
 ## Command line
 
     fileconv photo.png --to jpg
@@ -42,6 +57,9 @@ Visual Studio Build Tools with the "Desktop development with C++" workload.
     npm run tauri build    # build the release .exe and installer
 
 Run the tests with `cargo test` in `src-tauri` (run `npm run build` once first).
+Audio/video tests are skipped unless `FILECONV_FFMPEG` points at the pack's
+`ffmpeg.exe`. The pack itself is built by `ffmpeg-pack/build.sh` in GitHub
+Actions (see `.github/workflows/ffmpeg-pack.yml`).
 
 ## Licence
 

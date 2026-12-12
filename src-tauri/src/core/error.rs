@@ -6,8 +6,13 @@ use std::io::{self, ErrorKind};
 pub enum Error {
     Read(io::Error),
     Write(io::Error),
-    Unsupported { from: String, to: String },
+    Unsupported {
+        from: String,
+        to: String,
+    },
     Damaged,
+    /// The user pressed Cancel while this file was being converted.
+    Cancelled,
     Other(String),
 }
 
@@ -30,6 +35,7 @@ impl fmt::Display for Error {
                 to.to_uppercase()
             ),
             Error::Damaged => write!(f, "the file is damaged or incomplete"),
+            Error::Cancelled => write!(f, "cancelled"),
             Error::Other(message) => write!(f, "{message}"),
         }
     }

@@ -16,7 +16,7 @@ use image::{
     ImageFormat, ImageReader, Luma, Rgb, RgbImage, RgbaImage,
 };
 
-use super::{Converter, Error, Options};
+use super::{Converter, Error, Job};
 
 const FORMATS: [&str; 7] = ["png", "jpg", "webp", "bmp", "gif", "tiff", "ico"];
 
@@ -46,7 +46,8 @@ impl Converter for ImageConverter {
         FORMATS.into_iter().filter(|&f| f != input).collect()
     }
 
-    fn convert(&self, input: &Path, output: &Path, options: &Options) -> Result<(), Error> {
+    fn convert(&self, input: &Path, output: &Path, job: &Job) -> Result<(), Error> {
+        let options = job.options;
         let reader = ImageReader::open(input)
             .and_then(|reader| reader.with_guessed_format())
             .map_err(Error::Read)?;
@@ -324,7 +325,7 @@ mod tests {
                 let what = format!("{from} -> {to}");
                 let output = dir.path().join(format!("{from}-to.{to}"));
                 ImageConverter
-                    .convert(&input, &output, &Options::default())
+                    .convert(&input, &output, &Job::none())
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
 
                 let data = std::fs::read(&output).unwrap();
@@ -349,7 +350,7 @@ mod tests {
                 input.clone()
             };
             ImageConverter
-                .convert(&input, &output, &Options::default())
+                .convert(&input, &output, &Job::none())
                 .unwrap();
             let picture = image::open(&output).unwrap();
             let y = picture.height() / 2;
@@ -364,7 +365,7 @@ mod tests {
             let output = dir.path().join(format!("{format}.webp"));
             let input = samples().join(format!("sample.{format}"));
             ImageConverter
-                .convert(&input, &output, &Options::default())
+                .convert(&input, &output, &Job::none())
                 .unwrap();
             std::fs::read(&output).unwrap()[12..16].to_vec()
         };
@@ -377,7 +378,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("out.ico");
         ImageConverter
-            .convert(&samples().join("sample.png"), &output, &Options::default())
+            .convert(&samples().join("sample.png"), &output, &Job::none())
             .unwrap();
         let data = std::fs::read(&output).unwrap();
         // ICO header: reserved, type 1, then the number of images.

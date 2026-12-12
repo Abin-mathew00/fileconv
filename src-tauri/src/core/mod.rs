@@ -3,6 +3,8 @@
 mod document;
 mod error;
 mod image;
+mod media;
+pub mod pack;
 mod pdf;
 
 use std::ffi::OsStr;
@@ -23,11 +25,50 @@ pub struct Options {
     pub webp_quality: f32,
 }
 
+impl Options {
+    pub const DEFAULT: Options = Options {
+        jpg_quality: 90,
+        webp_quality: 90.0,
+    };
+}
+
 impl Default for Options {
     fn default() -> Self {
-        Self {
-            jpg_quality: 90,
-            webp_quality: 90.0,
+        Self::DEFAULT
+    }
+}
+
+/// One file's conversion: its settings, plus a way to report progress and to
+/// notice the Cancel button. Quick converters can ignore all but `options`.
+pub struct Job<'a> {
+    pub options: &'a Options,
+    cancel: &'a AtomicBool,
+    progress: &'a (dyn Fn(f32) + Sync),
+}
+
+impl Job<'_> {
+    /// True once the user has asked to stop. Long conversions should check
+    /// this and return [`Error::Cancelled`].
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Report how far along the file is, from 0.0 to 1.0.
+    pub fn progress(&self, fraction: f32) {
+        (self.progress)(fraction.clamp(0.0, 1.0));
+    }
+}
+
+#[cfg(test)]
+impl Job<'static> {
+    /// Default settings, no progress reports and no way to cancel.
+    pub fn none() -> Self {
+        static NEVER: AtomicBool = AtomicBool::new(false);
+        fn ignore(_: f32) {}
+        Job {
+            options: &Options::DEFAULT,
+            cancel: &NEVER,
+            progress: &ignore,
         }
     }
 }
@@ -42,11 +83,20 @@ pub trait Converter: Sync {
 
     /// Read `input` and write the result to `output`, whose extension is the
     /// target format. `output` is a temporary file, so it's fine to fail midway.
-    fn convert(&self, input: &Path, output: &Path, options: &Options) -> Result<(), Error>;
+    fn convert(&self, input: &Path, output: &Path, job: &Job) -> Result<(), Error>;
 }
 
 /// Every available converter. Register new ones here.
-static CONVERTERS: &[&dyn Converter] = &[&image::ImageConverter, &document::DocumentConverter];
+static CONVERTERS: &[&dyn Converter] = &[
+    &image::ImageConverter,
+    &document::DocumentConverter,
+    &media::MediaConverter,
+];
+
+/// True for formats that need the optional audio/video pack.
+pub fn needs_pack(format: &str) -> bool {
+    !media::MediaConverter.can_convert(format).is_empty()
+}
 
 /// Work out what `input` is and which formats it can be converted to.
 pub fn targets_for(input: &Path) -> Result<(String, Vec<&'static str>), Error> {
@@ -69,7 +119,7 @@ pub fn convert_file(
     input: &Path,
     to: &str,
     out_dir: Option<&Path>,
-    options: &Options,
+    job: &Job,
 ) -> Result<PathBuf, Error> {
     let to = normalise(to);
     let from = detect_format(input)?;
@@ -97,10 +147,8 @@ pub fn convert_file(
         .into_temp_path();
 
     // Decoders handle untrusted files, so treat a panic as one failed file.
-    catch_unwind(AssertUnwindSafe(|| {
-        converter.convert(input, &temp, options)
-    }))
-    .unwrap_or(Err(Error::Damaged))?;
+    catch_unwind(AssertUnwindSafe(|| converter.convert(input, &temp, job)))
+        .unwrap_or(Err(Error::Damaged))?;
 
     let stem = input.file_stem().unwrap_or(OsStr::new("converted"));
     save_without_overwriting(temp, dir, stem, &to)
@@ -108,17 +156,33 @@ pub fn convert_file(
 
 /// What happened to one file of a batch. `index` is its position in the list.
 pub enum Update {
-    Started { index: usize },
-    Done { index: usize, saved: PathBuf },
-    Failed { index: usize, error: Error },
-    Cancelled { index: usize },
+    Started {
+        index: usize,
+    },
+    /// How far along a long conversion is, from 0.0 to 1.0. Quick ones skip it.
+    Progress {
+        index: usize,
+        fraction: f32,
+    },
+    Done {
+        index: usize,
+        saved: PathBuf,
+    },
+    Failed {
+        index: usize,
+        error: Error,
+    },
+    Cancelled {
+        index: usize,
+    },
 }
 
 /// Convert many files in parallel, reporting each step through `report`.
 ///
 /// Uses one thread per CPU core but one, so the computer stays responsive.
-/// Once `cancel` is set, files already being converted finish, and the rest
-/// are reported as cancelled. Every file gets exactly one final update.
+/// Once `cancel` is set, files not started yet are reported as cancelled.
+/// Quick conversions already under way finish; long ones (audio and video)
+/// stop. Every file gets exactly one final update.
 pub fn convert_batch(
     files: &[PathBuf],
     to: &str,
@@ -140,8 +204,15 @@ pub fn convert_batch(
                     continue;
                 }
                 report(Update::Started { index });
-                report(match convert_file(file, to, out_dir, options) {
+                let progress = |fraction| report(Update::Progress { index, fraction });
+                let job = Job {
+                    options,
+                    cancel,
+                    progress: &progress,
+                };
+                report(match convert_file(file, to, out_dir, &job) {
                     Ok(saved) => Update::Done { index, saved },
+                    Err(Error::Cancelled) => Update::Cancelled { index },
                     Err(error) => Update::Failed { index, error },
                 });
             });
@@ -248,6 +319,7 @@ mod tests {
                         cancel.store(true, Ordering::SeqCst);
                     }
                 }
+                Update::Progress { .. } => {}
                 Update::Done { index, .. } => done.lock().unwrap().push(index),
                 Update::Cancelled { index } => cancelled.lock().unwrap().push(index),
                 Update::Failed { error, .. } => panic!("{error}"),

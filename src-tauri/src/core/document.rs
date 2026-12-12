@@ -7,7 +7,7 @@ use std::path::Path;
 use pulldown_cmark::{html, Options as Markdown, Parser};
 use url::Url;
 
-use super::{detect_format, pdf, Converter, Error, Options};
+use super::{detect_format, pdf, Converter, Error, Job};
 
 pub struct DocumentConverter;
 
@@ -32,7 +32,7 @@ impl Converter for DocumentConverter {
         }
     }
 
-    fn convert(&self, input: &Path, output: &Path, _options: &Options) -> Result<(), Error> {
+    fn convert(&self, input: &Path, output: &Path, _job: &Job) -> Result<(), Error> {
         let to = output.extension().and_then(|e| e.to_str()).unwrap_or("");
         let title = input.file_stem().unwrap_or_default().to_string_lossy();
         match (detect_format(input)?.as_str(), to) {
@@ -208,7 +208,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("out.html");
         DocumentConverter
-            .convert(&samples().join("sample.md"), &output, &Options::default())
+            .convert(&samples().join("sample.md"), &output, &Job::none())
             .unwrap();
         let page = fs::read_to_string(output).unwrap();
         for expected in [
@@ -279,7 +279,7 @@ mod tests {
                 .convert(
                     &samples().join(format!("sample.{from}")),
                     &output,
-                    &Options::default(),
+                    &Job::none(),
                 )
                 .unwrap_or_else(|e| panic!("{from}: {e}"));
             assert_is_pdf(&output);
@@ -307,7 +307,7 @@ mod tests {
         .unwrap();
         let output = dir.path().join("tracker.pdf");
         DocumentConverter
-            .convert(&input, &output, &Options::default())
+            .convert(&input, &output, &Job::none())
             .unwrap();
         assert_is_pdf(&output);
         assert!(
@@ -325,7 +325,7 @@ mod tests {
         // The printer still works afterwards.
         let output = dir.path().join("after.pdf");
         DocumentConverter
-            .convert(&samples().join("sample.txt"), &output, &Options::default())
+            .convert(&samples().join("sample.txt"), &output, &Job::none())
             .unwrap();
         assert_is_pdf(&output);
     }

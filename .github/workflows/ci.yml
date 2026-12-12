@@ -30,6 +30,25 @@ jobs:
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
+      # The audio/video tests need the pack: fetch the one the app would
+      # download, check it against the app's own checksum, and require it.
+      - name: Get the audio/video pack
+        shell: pwsh
+        run: |
+          $source = Get-Content src-tauri/src/core/pack.rs -Raw
+          $url = [regex]::Match($source, '"(https://[^"]+ffmpeg\.exe\.gz)"').Groups[1].Value
+          $want = [regex]::Match($source, 'const SHA256: &str = "([0-9a-f]{64})"').Groups[1].Value
+          $dir = Join-Path $env:RUNNER_TEMP ffmpeg-pack
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest $url -OutFile "$dir/ffmpeg.exe.gz"
+          $in = [IO.File]::OpenRead("$dir/ffmpeg.exe.gz")
+          $gz = [IO.Compression.GZipStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
+          $out = [IO.File]::Create("$dir/ffmpeg.exe")
+          $gz.CopyTo($out); $out.Close(); $gz.Close()
+          $hash = (Get-FileHash "$dir/ffmpeg.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $want) { throw "Pack checksum $hash doesn't match $want" }
+          "FILECONV_FFMPEG=$dir\ffmpeg.exe" >> $env:GITHUB_ENV
+          "FILECONV_REQUIRE_FFMPEG=1" >> $env:GITHUB_ENV
       - run: cargo test
         working-directory: src-tauri
       - run: npm run tauri build -- --no-bundle

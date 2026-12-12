@@ -1,0 +1,6 @@
+Sample text document
+
+Line with  two spaces and a tab:	here.
+Non-English: Größe, 大小, привет.
+
+    Indented line keeps its spacing.

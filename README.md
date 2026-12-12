@@ -13,6 +13,14 @@ Images: PNG, JPG, WEBP, BMP, GIF, TIFF and ICO, each to any of the others.
 - ICO files get several sizes (16 px up to 256 px) to suit the picture.
 - Animated GIF and WEBP files are converted using their first frame.
 
+Documents: TXT, MD (Markdown) and HTML to PDF, and MD to HTML.
+
+- PDFs are made with the Microsoft Edge WebView2 runtime that comes with
+  Windows, on Letter or A4 paper depending on your Windows region.
+- Converting never goes online: scripts in HTML files don't run, and pictures
+  or styles from the internet are left out. Local pictures are included.
+- Markdown supports tables, task lists, footnotes and strikethrough.
+
 ## Command line
 
     fileconv photo.png --to jpg

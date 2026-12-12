@@ -176,3 +176,16 @@ fn same_names_from_different_folders_both_survive() {
     assert_eq!(names(out.path()), ["photo (1).webp", "photo.webp"]);
     drop((a, b));
 }
+
+#[cfg(windows)]
+#[test]
+fn converts_markdown_to_pdf_and_html() {
+    let (dir, file) = sample("sample.md", "notes.md");
+    for format in ["pdf", "html"] {
+        let output = fileconv(&[&file, Path::new("--to"), Path::new(format)]);
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    let pdf = fs::read(dir.path().join("notes.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    assert_eq!(names(dir.path()), ["notes.html", "notes.md", "notes.pdf"]);
+}

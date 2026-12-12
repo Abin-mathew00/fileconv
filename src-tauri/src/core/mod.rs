@@ -1,7 +1,9 @@
 //! Conversion logic. Nothing in here knows about the window or the command line.
 
+mod document;
 mod error;
 mod image;
+mod pdf;
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -44,7 +46,7 @@ pub trait Converter: Sync {
 }
 
 /// Every available converter. Register new ones here.
-static CONVERTERS: &[&dyn Converter] = &[&image::ImageConverter];
+static CONVERTERS: &[&dyn Converter] = &[&image::ImageConverter, &document::DocumentConverter];
 
 /// Work out what `input` is and which formats it can be converted to.
 pub fn targets_for(input: &Path) -> Result<(String, Vec<&'static str>), Error> {
@@ -193,6 +195,8 @@ fn normalise(format: &str) -> String {
     match format.as_str() {
         "jpeg" => "jpg".to_string(),
         "tif" => "tiff".to_string(),
+        "htm" => "html".to_string(),
+        "markdown" => "md".to_string(),
         _ => format,
     }
 }
@@ -264,9 +268,9 @@ mod tests {
     #[test]
     fn unknown_files_have_no_targets() {
         let dir = tempfile::tempdir().unwrap();
-        let text = dir.path().join("notes.TXT");
-        std::fs::write(&text, "hello").unwrap();
-        assert_eq!(targets_for(&text).unwrap(), ("txt".to_string(), vec![]));
+        let unknown = dir.path().join("notes.XYZ");
+        std::fs::write(&unknown, "hello").unwrap();
+        assert_eq!(targets_for(&unknown).unwrap(), ("xyz".to_string(), vec![]));
         assert!(targets_for(dir.path()).is_err());
     }
 }

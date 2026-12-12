@@ -60,3 +60,8 @@ jobs:
           $mb = (Get-Item src-tauri/target/release/fileconv.exe).Length / 1MB
           "fileconv.exe is {0:N1} MB" -f $mb
           if ($mb -gt 15) { throw "fileconv.exe is over the 15 MB limit" }
+      # Shared runners are slower and noisier than a desktop, so the limit is
+      # loose: it catches big regressions, not small ones.
+      - name: Check startup time
+        shell: pwsh
+        run: ./scripts/startup.ps1 -MaxMs 5000
